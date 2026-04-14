@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Simulador Geotérmico Pro - Visión X-Ray Total</title>
+    <style>
+        body { margin: 0; background-color: #050505; overflow: hidden; font-family: 'Segoe UI', sans-serif; }
+        #interfaz { 
+            position: absolute; top: 20px; left: 20px; color: white; 
+            background: rgba(0,0,0,0.85); padding: 20px; border-radius: 8px; 
+            border-left: 6px solid #ff4500; width: 280px; z-index: 100;
+            box-shadow: 0 0 15px rgba(255,69,0,0.2);
+        }
+        .item { display: flex; align-items: center; margin-bottom: 10px; font-size: 13px; }
+        .dot { height: 10px; width: 10px; border-radius: 50%; display: inline-block; margin-right: 10px; }
+        h3 { margin: 0 0 15px 0; color: #ff4500; font-size: 16px; text-transform: uppercase; }
+    </style>
+</head>
+<body>
+
+<div id="interfaz">
+    <h3>Historial del Proceso</h3>
+    <div class="item"><span class="dot" style="background: #00ffff;"></span>1. Reinyección: Agua fría al pozo</div>
+    <div class="item"><span class="dot" style="background: #ff0000;"></span>2. Calentamiento en Yacimiento</div>
+    <div class="item"><span class="dot" style="background: #ffff00;"></span>3. Producción: Vapor a alta presión</div>
+    <div class="item"><span class="dot" style="background: #ffffff;"></span>4. Turbina: Generación Eléctrica</div>
+    <div class="item"><span class="dot" style="background: rgba(255,255,255,0.5);"></span>5. Escape: Vapor de enfriamiento</div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+<script>
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x080808);
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    document.body.appendChild(renderer.domElement);
+
+    // Iluminación
+    scene.add(new THREE.AmbientLight(0xffffff, 0.5));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1);
+    dirLight.position.set(15, 25, 15);
+    scene.add(dirLight);
+
+    // --- CAPAS DE LA TIERRA (CRISTALINAS) ---
+    const opacidadCapa = 0.12;
+    const crearCapa = (y, alto, color) => {
+        const mesh = new THREE.Mesh(
+            new THREE.BoxGeometry(22, alto, 12),
+            new THREE.MeshStandardMaterial({ color: color, transparent: true, opacity: opacidadCapa, side: THREE.DoubleSide })
+        );
+        mesh.position.y = y;
+        scene.add(mesh);
+    };
+    crearCapa(-4, 8, 0xaaaaaa);    // Superficie
+    crearCapa(-15.5, 15, 0x8b4513); // Roca profunda
+    crearCapa(-28, 10, 0xff4500);   // Magma
+
+    // --- PLANTA Y TURBINAS ---
+    const plantaGrupo = new THREE.Group();
+    // Edificio (Transparente para ver la turbina)
+    const edificio = new THREE.Mesh(
+        new THREE.BoxGeometry(10, 5, 8),
+        new THREE.MeshStandardMaterial({ color: 0x444444, transparent: true, opacity: 0.4 })
+    );
+    edificio.position.y = 2.5;
+    plantaGrupo.add(edificio);
+
+    // Eje de la Turbina
+    const eje = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.15, 0.15, 6),
+        new THREE.MeshStandardMaterial({ color: 0x222222 })
+    );
+    eje.rotation.z = Math.PI / 2;
+    eje.position.set(-1, 2.5, 0);
+    plantaGrupo.add(eje);
+
+    // Aspas de la Turbina (Animadas)
+    const aspas = new THREE.Group();
+    for(let i=0; i<8; i++) {
+        const aspa = new THREE.Mesh(
+            new THREE.BoxGeometry(0.1, 1.8, 0.5),
+            new THREE.MeshStandardMaterial({ color: 0xcccccc })
+        );
+        aspa.rotation.x = (Math.PI / 4) * i;
+        aspas.add(aspa);
+    }
+    aspas.position.set(-2, 2.5, 0);
+    plantaGrupo.add(aspas);
+
+    // Torre de Enfriamiento
+    const torre = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.5, 2, 6, 20),
+        new THREE.MeshStandardMaterial({ color: 0x666666 })
+    );
+    torre.position.set(3, 5, -1);
+    plantaGrupo.add(torre);
+    scene.add(plantaGrupo);
+
+    // --- TUBERÍAS ---
+    const tuboProd = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 35), new THREE.MeshBasicMaterial({color: 0xff3300}));
+    tuboProd.position.set(-6, -17.5, 0);
+    scene.add(tuboProd);
+
+    const tuboReinj = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 35), new THREE.MeshBasicMaterial({color: 0x0066ff}));
+    tuboReinj.position.set(6, -17.5, 0);
+    scene.add(tuboReinj);
+
+    // --- PARTÍCULAS (FLUJO Y ESCAPE) ---
+    const partVapor = [], partAgua = [], partEscape = [];
+    const pGeo = new THREE.SphereGeometry(0.18);
+    
+    for(let i=0; i<35; i++) {
+        // Vapor amarillo
+        const v = new THREE.Mesh(pGeo, new THREE.MeshBasicMaterial({color: 0xffff00}));
+        v.position.set(-6, Math.random() * -35, 0);
+        scene.add(v);
+        partVapor.push(v);
+        // Agua cian
+        const a = new THREE.Mesh(pGeo, new THREE.MeshBasicMaterial({color: 0x00ffff}));
+        a.position.set(6, Math.random() * -35, 0);
+        scene.add(a);
+        partAgua.push(a);
+    }
+    // Nubes de escape
+    for(let i=0; i<10; i++) {
+        const e = new THREE.Mesh(new THREE.SphereGeometry(0.4), new THREE.MeshBasicMaterial({color: 0xffffff, transparent: true, opacity: 0.5}));
+        e.position.set(3, 8, -1);
+        scene.add(e);
+        partEscape.push(e);
+    }
+
+    camera.position.set(30, 20, 45);
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+
+    function animate() {
+        requestAnimationFrame(animate);
+        
+        // Rotar turbina
+        aspas.rotation.x += 0.15;
+
+        // Flujo subterráneo
+        partVapor.forEach(p => {
+            p.position.y += 0.18;
+            if(p.position.y > 2) p.position.y = -35;
+        });
+        partAgua.forEach(p => {
+            p.position.y -= 0.18;
+            if(p.position.y < -35) p.position.y = 2;
+        });
+
+        // Vapor de la torre
+        partEscape.forEach(p => {
+            p.position.y += 0.05;
+            p.scale.multiplyScalar(1.01);
+            p.material.opacity -= 0.005;
+            if(p.material.opacity <= 0) {
+                p.position.set(3, 8, -1);
+                p.scale.set(1,1,1);
+                p.material.opacity = 0.5;
+            }
+        });
+
+        controls.update();
+        renderer.render(scene, camera);
+    }
+    animate();
+
+    window.onresize = () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    };
+</script>
+</body>
+</html>
